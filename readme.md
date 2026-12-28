@@ -30,7 +30,9 @@ Type these in the Quick Tabs search box. Add a space and a search term to narrow
 
 ### Duplicate tabs
 
-Type `/dupes` in the popup. Add a title or URL fragment, such as `/dupes github.com`, to narrow the list. Choose **Close N duplicate tabs** to close the extra copies in bulk. The usual close shortcut closes the selected tab, including one marked **Keep**.
+Click the Quick Tabs toolbar icon or use its keyboard shortcut, then type `/dupes`. Add a title or URL fragment, such as `/dupes github.com`, to narrow the list. Choose **Close N duplicate tabs** to close the extra copies in bulk. The usual close shortcut closes the selected tab, including one marked **Keep**.
+
+In the source version only, right-click the Quick Tabs toolbar icon and choose **Close N Duplicate Tabs** to close all eligible copies without opening the popup.
 
 Quick Tabs matches exact HTTP(S) URLs across open windows within the same Firefox container and browsing context. Bulk cleanup keeps pinned tabs, active tabs in each window, and audible tabs. If a group has none of those, it keeps the most recently used tab.
 
