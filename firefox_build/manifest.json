@@ -33,7 +33,7 @@
     "storage",
     "alarms"
   ],
-  "version": "2026.11.21.1",
+  "version": "2026.12.28",
   "commands": {
     "_execute_action": {
       "suggested_key": {
