@@ -704,15 +704,75 @@ setupBookmarks();
 
 let pendingDuplicateClose = Promise.resolve();
 
+function queueDuplicateClose(review) {
+  pendingDuplicateClose = pendingDuplicateClose
+    .then(() => closeDuplicateTabs(review))
+    .catch(function (error) {
+      console.error('Could not close duplicate tabs', error);
+      return { tabIds: [] };
+    });
+  return pendingDuplicateClose;
+}
+
+function setupDuplicateMenu() {
+  const id = 'close-duplicate-tabs';
+  let currentMenu = null;
+
+  function menuState(count) {
+    return {
+      title: `Close ${count} Duplicate ${count === 1 ? 'Tab' : 'Tabs'}`,
+      enabled: count > 0
+    };
+  }
+
+  browser.runtime.onInstalled.addListener(() => {
+    browser.menus.create({ id, contexts: ['action'], ...menuState(0) });
+  });
+
+  browser.menus.onShown.addListener(async info => {
+    if (!info.menuIds.includes(id)) {
+      return;
+    }
+    // A slow scan must never replace a newer menu's candidates.
+    const menu = {};
+    currentMenu = menu;
+    try {
+      const openTabs = await browser.tabs.query({});
+      if (currentMenu !== menu) {
+        return;
+      }
+      const { review, requestedCount } = DuplicateTabs.prepareClose(DuplicateTabs.find(openTabs));
+      await browser.menus.update(id, menuState(requestedCount));
+      if (currentMenu === menu) {
+        await browser.menus.refresh();
+        menu.review = review;
+      }
+    } catch (error) {
+      console.error('Could not update duplicate tab menu', error);
+    }
+  });
+
+  browser.menus.onClicked.addListener(info => {
+    if (info.menuItemId === id && currentMenu?.review?.length) {
+      const review = currentMenu.review;
+      currentMenu.review = null;
+      return queueDuplicateClose(review);
+    }
+  });
+
+  browser.menus.onHidden.addListener(() => {
+    if (currentMenu) {
+      currentMenu = null;
+      return browser.menus.update(id, menuState(0));
+    }
+  });
+}
+
+setupDuplicateMenu();
+
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.call === 'closeDuplicateTabs') {
-    pendingDuplicateClose = pendingDuplicateClose
-      .then(() => closeDuplicateTabs(msg.arg))
-      .catch(function (error) {
-        console.error('Could not close duplicate tabs', error);
-        return { tabIds: [] };
-      });
-    pendingDuplicateClose.then(sendResponse);
+    queueDuplicateClose(msg.arg).then(sendResponse);
     return true;
   }
   if (msg.call) {

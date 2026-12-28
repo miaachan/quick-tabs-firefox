@@ -134,3 +134,100 @@ test('requires at least one reviewed keeper to remain in the exact group', () =>
 
   assert.deepEqual(Array.from(DuplicateTabs.closeIds(reviewed, freshTabs)), [6]);
 });
+
+function toolbarMenu() {
+  const listeners = {};
+  const event = name => ({ addListener(fn) { listeners[name] = fn; } });
+  const unused = { addListener() {} };
+  const removed = [];
+  let item;
+  const browser = {
+    runtime: { onInstalled: event('install') },
+    menus: {
+      onShown: event('show'), onClicked: event('click'), onHidden: event('hide'),
+      create(props) { item = props; },
+      async update(id, props) {
+        assert.equal(id, item.id);
+        Object.assign(item, props);
+      },
+      async refresh() { listeners.visible = { ...item }; }
+    },
+    tabs: {
+      async query(filter) {
+        assert.deepEqual(Object.keys(filter), []);
+        return listeners.tabs;
+      },
+      async remove(ids) { removed.push(Array.from(ids)); }
+    }
+  };
+  const chrome = {
+    alarms: { onAlarm: unused },
+    bookmarks: { onCreated: unused, onRemoved: unused, onChanged: unused, onMoved: unused, getTree() {} },
+    commands: { onCommand: unused },
+    runtime: { onConnect: unused, onMessage: unused },
+    tabs: { onCreated: unused, onRemoved: unused, onUpdated: unused, onActivated: unused, onReplaced: unused },
+    windows: { onFocusChanged: unused }
+  };
+  const background = readFileSync(path.join(__dirname, '../firefox_build/background.js'), 'utf8');
+  vm.runInNewContext(background, {
+    DuplicateTabs, browser, chrome, self: {}, setInterval() {}, Utils: { debounce() {} }
+  });
+  listeners.install();
+  return Object.assign(listeners, { item, removed, info: { menuIds: [item.id] } });
+}
+
+test('only the toolbar action shows the closable count, with singular and disabled states', async () => {
+  const menu = toolbarMenu();
+  assert.deepEqual(Array.from(menu.item.contexts), ['action']);
+  assert.equal(menu.item.enabled, false);
+  menu.tabs = [tab(1, { active: true }), tab(2, { pinned: true }), tab(3, { audible: true })];
+  await menu.show({ menuIds: [] });
+  assert.equal(menu.visible, undefined);
+  await menu.show(menu.info);
+  assert.equal(menu.visible.title, 'Close 0 Duplicate Tabs');
+  assert.equal(menu.visible.enabled, false);
+  await menu.hide();
+
+  menu.tabs.push(tab(4, { windowId: 2 }));
+  await menu.show(menu.info);
+  assert.equal(menu.visible.title, 'Close 1 Duplicate Tab');
+  assert.equal(menu.visible.enabled, true);
+  await menu.hide();
+  assert.equal(menu.item.enabled, false);
+});
+
+test('a toolbar click revalidates only the shown copies and closes them once', async () => {
+  const menu = toolbarMenu();
+  const keeper = tab(1, { active: true });
+  const second = { url: url + '/second' };
+  menu.tabs = [keeper, tab(2), tab(3), tab(4), tab(5), tab(6), tab(7), tab(8, second), tab(9, second)];
+  await menu.show(menu.info);
+  assert.equal(menu.visible.title, 'Close 7 Duplicate Tabs');
+
+  menu.tabs = [
+    keeper, tab(2), tab(3, second), tab(4, { pinned: true }), tab(5, { active: true }),
+    tab(6, { audible: true }), tab(7), tab(9, second), tab(10), tab(11, second)
+  ];
+  const click = { menuItemId: menu.item.id };
+  await menu.click({ menuItemId: 'other' });
+  const closing = menu.click(click);
+  await menu.hide();
+  await closing;
+  assert.deepEqual(menu.removed, [[2, 7]]);
+});
+
+test('a late scan from a dismissed menu cannot replace the next menu review', async () => {
+  const menu = toolbarMenu();
+  const delayed = Promise.withResolvers();
+  menu.tabs = delayed.promise;
+  const oldScan = menu.show(menu.info);
+  await menu.hide();
+  menu.tabs = [tab(1), tab(2)];
+  await menu.show(menu.info);
+  delayed.resolve([tab(1), tab(3), tab(4)]);
+  await oldScan;
+  assert.equal(menu.visible.title, 'Close 1 Duplicate Tab');
+  menu.tabs.push(tab(3), tab(4));
+  await menu.click({ menuItemId: menu.item.id });
+  assert.deepEqual(menu.removed, [[2]]);
+});

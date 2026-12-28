@@ -1480,12 +1480,7 @@
   };
 
   function closeDuplicateGroups(groups) {
-    const review = groups.filter(group => group.copies.length > 0).map(group => ({
-      key: group.key,
-      keepIds: group.keep.map(tab => tab.id),
-      copyIds: group.copies.map(tab => tab.id)
-    }));
-    const requestedCount = review.reduce((total, group) => total + group.copyIds.length, 0);
+    const { review, requestedCount } = DuplicateTabs.prepareClose(groups);
     closeFromDuplicateView(async () => ({
       ...await bg('closeDuplicateTabs', review),
       requestedCount
