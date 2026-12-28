@@ -10,8 +10,6 @@ Download the latest signed `.xpi` from [Releases](https://github.com/miaachan/qu
 
 Install version `2026.11.21.1` or later over your existing copy once to enable automatic updates from GitHub Releases. Firefox will pick up future releases when add-on updates are enabled.
 
-To try the current source, open `about:debugging#/runtime/this-firefox` in Firefox, click **Load Temporary Add-on**, and select `firefox_build/manifest.json` from this checkout. A temporary install lasts until you restart Firefox. [Mozilla's temporary install guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)
-
 ## Slash commands
 
 Type these in the Quick Tabs search box. Add a space and a search term to narrow the results.
