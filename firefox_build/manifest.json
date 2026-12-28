@@ -22,6 +22,9 @@
   "name": "Quick Tabs",
   "homepage_url": "https://github.com/miaachan/quick-tabs-chrome-extension",
   "options_page": "options.html",
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
   "permissions": [
     "tabs",
     "menus",
@@ -51,6 +54,9 @@
   },
   "browser_specific_settings": {
     "gecko": {
+      "data_collection_permissions": {
+        "required": ["none"]
+      },
       "id": "{f8fb8b89-f9f6-4463-91cc-0e26d5d20610}",
       "update_url": "https://github.com/miaachan/quick-tabs-firefox/releases/latest/download/updates.json"
     }

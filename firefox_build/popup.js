@@ -191,9 +191,8 @@
   }
 
   function removeBookmark(bookmarkId) {
-    let id = bookmarkId.match(/\d+/g)[0];
-    chrome.bookmarks.remove(id);
-    $(`#${bookmarkId}`).fadeOut("fast").remove();
+    chrome.bookmarks.remove(bookmarkId.slice('bookmark-'.length));
+    $(document.getElementById(bookmarkId)).fadeOut("fast").remove();
   }
 
   function entryWithFocus() {
@@ -355,54 +354,66 @@
 
     $('<style/>').text(Config.get(CUSTOM_CSS)).appendTo('head');
 
-    $(document).on('keydown.down', function () {
+    function onKey(pattern, handler) {
+      $(document).on('keydown', function (event) {
+        if (!event.isComposing && shortcutPattern(event) === pattern) {
+          return handler(event);
+        }
+      });
+    }
+
+    onKey('down', function () {
       focusNext();
       return false;
     });
 
-    $(document).on('keydown.up', function () {
+    onKey('up', function () {
       focusPrev();
       return false;
     });
 
-    $(document).on('keydown.tab', function () {
+    onKey('tab', function () {
       focusNext();
       return false;
     });
 
-    $(document).on('keydown.shift_tab', function () {
+    onKey('shift_tab', function () {
       focusPrev();
       return false;
     });
 
-    $(document).on('keydown.home', function (e) {
+    onKey('home', function (e) {
       focusFirst();
       return false;
     });
 
-    $(document).on('keydown.end', function (e) {
+    onKey('end', function (e) {
       focusLast();
       return false;
     });
 
     (function (skipSize) {
-      $(document).on('keydown.pagedown', function (e) {
+      onKey('pagedown', function (e) {
         e.preventDefault();
         focusNext(skipSize);
       });
 
-      $(document).on('keydown.pageup', function (e) {
+      onKey('pageup', function (e) {
         e.preventDefault();
         focusPrev(skipSize);
       });
     }(Config.get(PAGEUP_PAGEDOWN_SKIP_SIZE)));
 
-    $(document).on('keydown.' + Config.getKeyCombo(NEW_TAB_POPUP).pattern(), function () {
-      openTabForSearch($("#searchbox").val());
+    const openAddressKey = Config.getKeyCombo(NEW_TAB_POPUP).pattern();
+    onKey(openAddressKey, function (event) {
+      const address = typedAddress(searchBox.value);
+      if (!address) return;
+      event.stopImmediatePropagation();
+      openInNewTab(address);
       return false;
     });
 
-    $(document).on('keydown.return', function () {
+    onKey('return', function () {
       const inDuplicateView = isDuplicateQuery(searchBox.value);
       if ((inDuplicateView || showingDuplicates) && renderedRevision !== searchRevision) {
         return false;
@@ -413,14 +424,12 @@
 
       if (isFocusSet()) {
         entryWithFocus().trigger("click");
-      } else if (!inDuplicateView) {
-        openTabForSearch($("#searchbox").val());
       }
 
       return false;
     });
 
-    $(document).on('keydown.' + Config.getKeyCombo(CLOSE_TAB_POPUP).pattern(), function () {
+    onKey(Config.getKeyCombo(CLOSE_TAB_POPUP).pattern(), function () {
       if (!isFocusSet()) {
         focusFirst();
       }
@@ -437,7 +446,7 @@
       return false;
     });
 
-    $(document).on('keydown.esc', function () {
+    onKey('esc', function () {
       return closeWindow();
     });
 
@@ -492,27 +501,6 @@
         Config.set(LAST_SEARCHED_STR, query);
       }
     });
-  }
-
-  /**
-   * open a new tab with `searchString`, if it looks like a valid URL open that
-   * otherwise pass it as an encoded search string to a search engine.
-   *
-   * @param searchString
-   */
-  function openTabForSearch(searchString) {
-
-    let url = searchStringAsUrl(searchString);
-
-    if (/^(http|https|ftp):\/\/[a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,3}(:[a-zA-Z0-9]*)?\/?([a-zA-Z0-9\-\._\?,'/\\\+&amp;%$#=~])*$/.exec(url)) {
-      log("no tab selected, search string looks like a url, opening in new tab", searchString, url);
-      chrome.tabs.create({ url: url });
-    } else {
-      log("no tab selected, passing search string to search engine", searchString, url);
-      //url = "http://www.google.com/search?q=" + encodeURI($("input[type=text]").val());
-      let searchUrl = Config.get(SEARCH_STRING).replace(/%s/g, encodeURI(searchString));
-      chrome.tabs.create({ url: searchUrl });
-    }
   }
 
   function drawCurrentTabs() {
@@ -594,76 +582,10 @@
 
     pageTimer.log("start rendering tab template");
 
-    const wins = [];
-    var allTabs = (params.allTabs || []).reduce(function (result, obj) {
-      if (currentTab && obj.id === currentTab.id) {
-        log(obj.id, currentTab.id, obj.id !== currentTab.id, obj, currentTab);
-      }
-      if ((params.duplicates || Utils.includeTab(obj)) && (!currentTab || obj.id !== currentTab.id)) {
-        obj.templateTabImage = tabImage(obj);
-        obj.templateTitle = encodeHTMLSource(obj.title);
-        obj.templateTooltip = stripTitle(obj.title);
-        obj.templateUrl = encodeHTMLSource(obj.displayUrl || obj.url);
-        let index = wins.indexOf(obj.windowId);
-        if (index == -1) {
-          index = wins.length;
-          wins.push(obj.windowId)
-        }
-        obj.winInfo = 'window-' + index;
-        result.push(obj);
-      }
-      return result;
-    }, []);
-
-    var closedTabs = (params.closedTabs || []).map(function (obj) {
-      obj.templateTabImage = tabImage(obj);
-      obj.templateTitle = encodeHTMLSource(obj.title);
-      obj.templateTooltip = stripTitle(obj.title);
-      obj.templateUrl = encodeHTMLSource(obj.displayUrl || obj.url);
-      obj.templateUrlPath = encodeHTMLSource(obj.url);
-      return obj;
-    });
-
-    let toSearchableObj = function (obj) {
-      obj.templateTitle = encodeHTMLSource(obj.title);
-      obj.templateTooltip = stripTitle(obj.title);
-      obj.templateUrlPath = encodeHTMLSource(obj.url);
-      obj.templateUrl = encodeHTMLSource(obj.displayUrl);
-      obj.templateId = encodeHTMLSource(obj.id);
-      return obj;
-    };
-
-    var bookmarks = (params.bookmarks || []).map(toSearchableObj);
-    var history = (params.history || []).map(toSearchableObj);
-
-    var actions = (params.actions || []).map(function (obj, index) {
-      obj.id = index;
-      return obj
-    });
-
-    const notice = params.notice ||
-      (params.duplicates && allTabs.length === 0 ? 'No duplicate tabs found' : undefined);
-
-    var context = {
-      'type': params.type || "all",
-      'actions': actions,
-      'tabs': allTabs,
-      'closedTabs': closedTabs,
-      'bookmarks': bookmarks,
-      'history': history,
-      'closeTitle': "close tab (" + Config.getKeyCombo(CLOSE_TAB_POPUP).pattern() + ")",
-      'tabImageStyle': Config.get(SHOW_FAVICONS) ? "tabimage" : "tabimage hideicon",
-      'urlStyle': Config.get(SHOW_URLS) ? "" : "nourl",
-      'urls': Config.get(SHOW_URLS),
-      'tips': Config.get(SHOW_TOOLTIPS),
-      'duplicates': params.duplicates,
-      'notice': notice,
-      'noResults': !notice && allTabs.length === 0 && closedTabs.length === 0 && bookmarks.length === 0 && history.length === 0,
-      'hasClosedTabs': closedTabs.length > 0,
-      'hasBookmarks': bookmarks.length > 0,
-      'hasHistory': history.length > 0,
-      'hasActions': actions.length > 0
-    };
+    const actions = params.actions || [];
+    const allTabs = (params.allTabs || []).filter(tab =>
+      (params.duplicates || Utils.includeTab(tab)) && tab.id !== currentTab?.id
+    );
 
     /**
      * render the templates, the timeout is required to work around issues with Chromes extension rendering on the Mac, refs #91, #168
@@ -674,9 +596,7 @@
       }
       showingDuplicates = Boolean(params.duplicates);
       renderedRevision = revision;
-      document.getElementById("content-list").innerHTML = Mustache.to_html(
-        document.getElementById('template').text, context
-      );
+      renderList({ ...params, allTabs, actions }, tabImage);
 
       if (showingDuplicates) {
         focus($(".open:first"));
@@ -760,14 +680,6 @@
    * =============================================================================================================================================================
    */
 
-  function searchStringAsUrl(url) {
-
-    if (!/^(https?|chrome):\/\/.*/.exec(url)) {
-      url = "http://" + url;
-    }
-
-    return url;
-  }
 
   /**
    * =============================================================================================================================================================
@@ -788,35 +700,10 @@
   }
 
 
-  /**
-   *
-   * Modified to 'encode' instances of {} to <b></b> to allow string match highlighting while still escaping HTML.
-   *
-   */
-  function encodeHTMLSource(str) {
-    var encodeHTMLRules = { "&": "&#38;", "<": "&#60;", ">": "&#62;", '"': '&#34;', "'": '&#39;', "/": '&#47;', "\v": '<b>', "\b": '</b>' },
-      matchHTML = /&(?!#?\w+;)|<|>|"|'|\/|[\v]|[\b]/g;
-    return str ? str.replace(matchHTML, function (m) {
-      return encodeHTMLRules[m] || m;
-    }) : str;
-  }
-
-  /**
-   *
-   *  Strips HTML tags and pre/post marks from given text. Used to remove these from tooltip text.
-   *
-   */
-  function stripTitle(str) {
-    str = $('<div/>').html(str).text();
-    str = str.replace(/(?:[\v]|[\b])/g, '');
-    return str;
-  }
-
   function tabImage(tab) {
     if (tab.audible) {
       return "/assets/noisy.png"
-    } else if (tab.favIconUrl && (startsWith(tab.favIconUrl, "data:") || /^https?:\/\/.*/.exec(tab.favIconUrl))) {
-      // if the favicon is a valid URL or embedded data return that
+    } else if (tab.favIconUrl?.startsWith("data:image/")) {
       return tab.favIconUrl;
     } else if (/^chrome:\/\/extensions\/.*/.exec(tab.url)) {
       return "/assets/chrome-extensions-icon.png";

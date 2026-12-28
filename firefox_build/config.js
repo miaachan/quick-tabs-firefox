@@ -12,18 +12,16 @@ const HISTORY_FILTER = 'history_filter';
 const INCLUDE_DEV_TOOLS = 'include_dev_tools';
 const INSTALLED_AT = 'installed_at';
 const JUMP_TO_LATEST_TAB_ON_CLOSE = 'jumpTo_latestTab_onClose';
-const KEY_POPUP = 'key_popup';
+const NEW_TAB_POPUP = 'new_tab_popup';
 const LAST_SEARCHED_STR = 'last_searched_str';
 const MOVE_LEFT_ON_SWITCH = 'move_left_on_switch';
 const MOVE_ON_POPUP_SWITCH_ONLY = 'move_on_popup_switch_only'; // fix for #296
 const MOVE_ON_SWITCH = 'move_on_switch'; // IMPORTANT: "move_on_switch" is a legacy name, do not change
-const NEW_TAB_POPUP = 'new_tab_popup';
 const ORDER_TABS_BY_URL = 'order_tabs_by_url';
 const ORDER_TABS_IN_WINDOW_ORDER = 'order_tabs_in_window_order';
 const PAGEUP_PAGEDOWN_SKIP_SIZE = 'pageup_pagedown_skip_size';
 const RESTORE_LAST_SEARCHED_STR = 'restore_last_searched_str';
 const SEARCH_FUZZY = 'search_fuzzy';
-const SEARCH_STRING = 'search_string';
 const SEARCH_TYPE = 'search_type';
 const SEARCH_URLS = 'search_urls';
 const SHOW_FAVICONS = 'show_favicons';
@@ -53,11 +51,10 @@ var Config = (function () {
         AUTO_SEARCH_BOOKMARKS, CLOSE_TAB_POPUP, CUSTOM_CSS, DEBOUNCE_DELAY, HISTORY_FILTER,
         INCLUDE_DEV_TOOLS, ORDER_TABS_BY_URL, ORDER_TABS_IN_WINDOW_ORDER, PAGEUP_PAGEDOWN_SKIP_SIZE,
         SEARCH_TYPE, SEARCH_URLS, SHOW_FAVICONS, SHOW_PINNED_TABS, SHOW_TOOLTIPS, SHOW_URLS,
-        'new_tab_popup'
+        NEW_TAB_POPUP
       ] : null);
 
       // default values
-      data[SEARCH_STRING] ??= 'https://www.google.com/search?q=%s';
       data[CLOSE_TAB_POPUP] ??= { ctrl: true, key: "d" };
       data[NEW_TAB_POPUP] ??= { ctrl: true, key: "return" };
       data[SEARCH_TYPE] ??= 'fuseT1';
@@ -99,9 +96,6 @@ var Config = (function () {
     },
 
     setKeyCombo: function (saveAs, key) {
-      if (saveAs === NEW_TAB_POPUP) {
-        key.key = 'return'; // always use return to trigger this =)
-      }
       this.set(saveAs, key);
     },
   };
@@ -121,5 +115,27 @@ ShortcutKey.prototype.pattern = function () {
     + (this.meta ? "meta_" : "")
     + (this.ctrl ? "ctrl_" : "")
     + (this.shift ? "shift_" : "")
-    + (this.key);
+    + this.key.toLowerCase();
 };
+
+function shortcutPattern(event) {
+  const names = {
+    ArrowDown: 'down', ArrowUp: 'up', ArrowLeft: 'left', ArrowRight: 'right',
+    Enter: 'return', Escape: 'esc', Delete: 'del', Insert: 'ins', ' ': 'space'
+  };
+  const key = names[event.key] || event.key;
+  return new ShortcutKey({
+    key, alt: event.altKey, ctrl: event.ctrlKey, shift: event.shiftKey, meta: event.metaKey
+  }).pattern();
+}
+
+function typedAddress(value) {
+  const text = value.trim();
+  if (!/^https?:\/\/[^\/?#\s\\][^\s\\]*$/i.test(text)) return;
+  try {
+    const url = new URL(text);
+    if (!url.username && !url.password) return url.href;
+  } catch {
+    // Invalid user input stays in the popup.
+  }
+}

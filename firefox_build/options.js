@@ -36,7 +36,7 @@ function displayKey(prefix, key) {
 }
 
 function assignKeyProperties(prefix, key) {
-  key.key   = $('#' + prefix + '_key').val();
+  key.key   = prefix === 'new_tab' ? 'return' : $('#close_key').val().trim().toLowerCase();
   key.ctrl  = $('#' + prefix + '_ctrl')[0].checked;
   key.shift = $('#' + prefix + '_shift')[0].checked;
   key.alt   = $('#' + prefix + '_alt')[0].checked;
@@ -49,13 +49,12 @@ $(document).ready(async function() {
 
   // load the saved options
   var closeTabKey = Config.getKeyCombo(CLOSE_TAB_POPUP);
-  var newTabKey = Config.getKeyCombo(NEW_TAB_POPUP);
 
+  const openAddressKey = Config.getKeyCombo(NEW_TAB_POPUP);
   displayKey("close", closeTabKey);
-  displayKey("new_tab", newTabKey);
+  displayKey("new_tab", openAddressKey);
 
   $('#closed_tabs_size').val(Config.get(CLOSED_TABS_SIZE));
-  $('#search_string').val(Config.get(SEARCH_STRING));
   $('#history_filter').val(Config.get(HISTORY_FILTER));
   $('#custom_css').val(Config.get(CUSTOM_CSS));
   $('#auto_search_bookmarks').attr('checked', Config.get(AUTO_SEARCH_BOOKMARKS));
@@ -79,29 +78,12 @@ $(document).ready(async function() {
   $('#debounce_delay').val(Config.get(DEBOUNCE_DELAY));
   $('#closed_tabs_list_save').attr('checked', Config.get(CLOSED_TABS_LIST_SAVE));
 
-  // if a shortcut key is defined alert the user that the shortcut key configuration has changed
-  var sk = Config.getKeyCombo(KEY_POPUP);
-  if(sk.pattern() !== "") {
-    $(".shortcutAlert > p").text("WARNING: the popup window shortcut key is now managed by Chrome, your old setting was " +
-        sk.pattern() + ", see below.");
-
-    $(".shortcutAlert")
-        .fadeTo('slow', 1)
-        .animate({opacity: 1.0}, 3000);
-
-    $("#shortcut_done").click(function () {
-      Config.set(KEY_POPUP, null);
-      $(".shortcutAlert").slideUp();
-    });
-  }
-
   // Update status to let user know options were saved.
   $("#save_btn").click(function() {
+    Config.setKeyCombo(NEW_TAB_POPUP, assignKeyProperties("new_tab", openAddressKey));
     Config.setKeyCombo(CLOSE_TAB_POPUP, assignKeyProperties("close", closeTabKey));
-    Config.setKeyCombo(NEW_TAB_POPUP, assignKeyProperties("new_tab", newTabKey));
 
     Config.set(CLOSED_TABS_SIZE, $('#closed_tabs_size').val());
-    Config.set(SEARCH_STRING, $('#search_string').val());
     Config.set(HISTORY_FILTER, $('#history_filter').val());
     Config.set(CUSTOM_CSS, $('#custom_css').val());
     Config.set(SHOW_URLS, $('#show_urls').is(':checked'));

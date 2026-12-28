@@ -45,13 +45,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   <h1>Quick Tabs Options</h1>
 </div>
 
-<div class="shortcutAlert">
-  <p>[Empty]</p>
-  <div style="text-align: right">
-    <a href="#" id="shortcut_done" class="btn primary"><span><span>OK I get it!</span></span></a>
-  </div>
-</div>
-
 <div class="body">
   <p>The source code for Quick Tabs is hosted on
     <a href="http://github.com/babyman/quick-tabs-chrome-extension" target="_blank">github.com</a>
@@ -299,37 +292,29 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         <td colspan="2">&nbsp;</td>
       </tr>
       <tr>
-          <td>
-            <label>Activate the Extension:<br>Next/Prev Tab:</label>
-          </td>
-          <td>
-            <strong style="text-decoration: underline">Important</strong>: The "Activate Extension" and "Next/Prev Tab" shortcut keys are now managed<br/>
-            by Chrome directly&#8224; (allowing them to be used <em>without</em> loading the popup).<br/>
-            <strong style="text-decoration: underline">Suggested mappings</strong>: Quick previous tab (Ctrl+K), quick next tab (Ctrl+J).
-          </td>
+        <td>Open Quick Tabs, switch tabs or duplicate a tab</td>
+        <td>Firefox Add-ons Manager → Manage Extension Shortcuts</td>
+      </tr>
+      <tr>
+        <td>Open a typed HTTP or HTTPS address in a new tab</td>
+        <td>
+          <label> ctrl <input type="checkbox" id="new_tab_ctrl"/> </label>
+          <label> + shift <input type="checkbox" id="new_tab_shift"/> </label>
+          <label> + alt <input type="checkbox" id="new_tab_alt"/> </label>
+          <label> + command <input type="checkbox" id="new_tab_meta"/> </label>
+          + Enter
+        </td>
       </tr>
       <tr>
         <td>
-          Close tab shortcut:<sup>*</sup>
+          Close selected tab
         </td>
         <td>
           <label> ctrl <input type="checkbox" id="close_ctrl"/> </label>
           <label> + shift <input type="checkbox" id="close_shift"/> </label>
           <label> + alt <input type="checkbox" id="close_alt"/> </label>
-          <label> + command<sup>&sect;</sup> <input type="checkbox" id="close_meta"/> </label>
-          + <input type="text" id="close_key" maxlength="3" size="3"/>
-        </td>
-      </tr>
-      <tr>
-        <td>
-          Create a new tab with the search string as URL:<sup>*</sup>
-        </td>
-        <td>
-          <label> ctrl <input type="checkbox" id="new_tab_ctrl"/> </label>
-          <label> + shift <input type="checkbox" id="new_tab_shift"/> </label>
-          <label> + alt <input type="checkbox" id="new_tab_alt"/> </label>
-          <label> + command<sup>&sect;</sup> <input type="checkbox" id="new_tab_meta"/> </label>
-          + return
+          <label> + command <input type="checkbox" id="close_meta"/> </label>
+          + <input type="text" id="close_key" maxlength="12" size="6"/>
         </td>
       </tr>
       <tr>
@@ -338,30 +323,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
       <tr>
         <td>
           <label for="show_dev_tools">
-            Include Chrome developer tools as tabs:
+            Include developer tools as tabs:
           </label>
         </td>
         <td>
           <input type="checkbox" id="show_dev_tools"/> (will take full effect on reload)
-        </td>
-      </tr>
-    </table>
-  </fieldset>
-  <fieldset>
-    <legend>Popup window shortcut</legend>
-    <p>
-      <strong style="text-decoration: underline">Important</strong>: This shortcut key is now managed by Chrome directly&#8224;.
-    </p>
-  </fieldset>
-  <fieldset>
-    <legend>Search Options</legend>
-    <table>
-      <tr>
-        <td>
-          <label for="search_string"> When no tabs match, search using:</label>
-        </td>
-        <td>
-          <input type="text" id="search_string" style="width:250px;"/> (%s is replaced with your search term)
         </td>
       </tr>
     </table>
@@ -410,16 +376,6 @@ body {
   <br/>
   <br/>
 
-  <div class="footnote">
-    &#8224; - shortcut keys managed by Chrome directly can be changed at: chrome://extensions/shortcuts
-  </div>
-  <div class="footnote">
-    * - because of limitations with the Chrome extensions api keyboard shortcuts may not work on all pages and some
-    experimentation may be required.
-  </div>
-  <div class="footnote">
-    &sect; - Apple Mac only.
-  </div>
 
 </div>
 
