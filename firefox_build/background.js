@@ -60,7 +60,48 @@ function DelayedFunction(f, timeout) {
 /**
  * arrays to hold the current order of the tabs, closed tabs and bookmarks
  */
+// Only ordinary tabs enter the persisted order, alarms and recently closed list.
 var tabs = [];
+const privateTabs = [];
+let privateIndex = 0;
+let privateOrderTimer;
+
+function recordPrivateTab(tab) {
+  // Live handles only. Never retain private addresses, titles or icons here.
+  const item = {
+    id: tab.id, windowId: tab.windowId, incognito: true, pinned: tab.pinned,
+    visible: !!Utils.validTab(tab) && Utils.includeTab(tab)
+  };
+  const i = privateTabs.findIndex(t => t.id === tab.id);
+  if (i >= 0) privateTabs[i] = item;
+  else if (tab.active) privateTabs.unshift(item);
+  else privateTabs.push(item);
+}
+
+function updatePrivateBadges() {
+  const text = Config.get(SHOW_TAB_COUNT) ? String(privateTabs.filter(t => t.visible).length) : '';
+  for (const windowId of new Set(privateTabs.map(t => t.windowId))) {
+    chrome.action.setBadgeText({ windowId, text });
+  }
+}
+
+function activatePrivateTab(tabId) {
+  clearTimeout(privateOrderTimer);
+  const activate = () => {
+    const i = privateTabs.findIndex(tab => tab.id === tabId);
+    if (i < 0) return;
+    const [tab] = privateTabs.splice(i, 1);
+    privateTabs.unshift(tab);
+    privateIndex = 0;
+    if (!Config.get(MOVE_ON_POPUP_SWITCH_ONLY)) moveTab(tab);
+  };
+  if (tabId === skipTabOrderUpdateTimer) {
+    skipTabOrderUpdateTimer = null;
+    activate();
+  } else {
+    privateOrderTimer = setTimeout(activate, getTabOrderUpdateDelay());
+  }
+}
 var closedTabs = [];
 var bookmarks = [];
 
@@ -203,6 +244,7 @@ function initBadgeIcon() {
  * update the number of open tabs displayed on the extensions badge/icon
  */
 function updateBadgeText() {
+  updatePrivateBadges();
   if (Config.get(SHOW_TAB_COUNT)) {
     var val = tabs.filter(tab => Utils.validTab(tab) && Utils.includeTab(tab)).length;
 
@@ -225,6 +267,12 @@ var debouncedSaveTabsOrder = Utils.debounce(saveTabsOrder, 60_000);
  */
 
 function updateTabOrder(tabId) {
+  if (privateTabs.some(t => t.id === tabId)) {
+    activatePrivateTab(tabId);
+    return;
+  }
+  // Activation can arrive before onCreated or before startup has enumerated tabs.
+  if (indexOfTab(tabId) < 0) return;
   // Don't update when returning to same tab: e.g. when closing extension popups, developer tools, ...
   if (tabs.length > 0 && tabId === tabs[0].id) {
     // log("New Tab is already current tab (1st in list): newTabId = ", tabId ," currentTabId = ", tabs[0].id);
@@ -344,10 +392,10 @@ async function restoreTabsOrder() {
 function moveTab(tab) {
   if (!tab.pinned) {
     if (Config.get(MOVE_LEFT_ON_SWITCH)) {
-      log("moving tab to the left", tab.id);
+      if (!tab.incognito) log("moving tab to the left", tab.id);
       chrome.tabs.move(tab.id, { index: 0 });
     } else if (Config.get(MOVE_ON_SWITCH)) {
-      log("moving tab to the right", tab.id);
+      if (!tab.incognito) log("moving tab to the right", tab.id);
       chrome.tabs.move(tab.id, { index: -1 });
     }
   }
@@ -360,6 +408,7 @@ function updateTabsOrder(tabArray) {
 }
 
 function recordTab(tab) {
+  if (tab.incognito) return recordPrivateTab(tab);
   if (Utils.includeTab(tab)) {
     if (indexOfTab(tab.id) === -1) {
       log('recording tab', tab.id);
@@ -403,7 +452,7 @@ function switchTabs(tabid) {
       // focus the tab
       chrome.tabs.update(tabid, { active: true }, function (tab) {
         // // move the tab if required
-        log("switched tabs", tabid, tab);
+        if (!tab.incognito) log("switched tabs", tabid, tab);
         if (Config.get(MOVE_ON_POPUP_SWITCH_ONLY)) {
           moveTab(tab);
         }
@@ -512,7 +561,7 @@ async function init() {
 
   // set the current tab as the first item in the tab list
   const tabArray = await chrome.tabs.query({ currentWindow: true, active: true });
-  log('initial selected tab', tabArray);
+  log('initial selected tab', tabArray.filter(t => !t.incognito));
   updateTabsOrder(tabArray);
 
   if (Config.get(CLOSED_TABS_LIST_SAVE)) {
@@ -531,14 +580,31 @@ async function init() {
 
 // attach an event handler to capture tabs as they are closed
 chrome.tabs.onRemoved.addListener(function (tabId) {
+  const index = privateTabs.findIndex(t => t.id === tabId);
+  if (index >= 0) {
+    privateTabs.splice(index, 1);
+    if (skipTabOrderUpdateTimer === tabId) skipTabOrderUpdateTimer = null;
+    if (!privateTabs.length) clearTimeout(privateOrderTimer);
+    privateIndex = Math.min(privateIndex, Math.max(0, privateTabs.length - 1));
+    updatePrivateBadges();
+    if (privateTabs.length && Config.get(JUMP_TO_LATEST_TAB_ON_CLOSE)) switchTabs(privateTabs[privateIndex].id);
+    return;
+  }
+  if (indexOfTab(tabId) < 0) return;
   recordTabsRemoved([tabId], null);
-  if (Config.get(JUMP_TO_LATEST_TAB_ON_CLOSE)) {
+  if (tabs[activeTabsIndex] && Config.get(JUMP_TO_LATEST_TAB_ON_CLOSE)) {
     switchTabs(tabs[activeTabsIndex].id); // jump to latest = tabs[0]
   }
 });
 
 // attach an event handler to capture tabs as they are opened
 chrome.tabs.onCreated.addListener(function (tab) {
+  if (tab.incognito) {
+    recordPrivateTab(tab);
+    updatePrivateBadges();
+    if (tab.active && !Config.get(MOVE_ON_POPUP_SWITCH_ONLY)) moveTab(tab);
+    return;
+  }
   if (!Utils.includeTab(tab)) {
     return;
   }
@@ -564,6 +630,11 @@ chrome.tabs.onCreated.addListener(function (tab) {
 });
 
 chrome.tabs.onUpdated.addListener(function (tabId, changeInfo, tab) {
+  if (tab.incognito) {
+    recordPrivateTab(tab);
+    updatePrivateBadges();
+    return;
+  }
   //    log('onUpdated tab', tab.id, tabId);
   var idx = indexOfTab(tabId);
   if (idx >= 0) {
@@ -583,6 +654,13 @@ chrome.tabs.onActivated.addListener(function (info) {
 chrome.tabs.onReplaced.addListener(function (addedTabId, removedTabId) {
   // log('onReplaced', 'addedTabId:', addedTabId, 'removedTabId:', removedTabId);
   chrome.tabs.get(addedTabId, function (tab) {
+    if (tab.incognito) {
+      const old = privateTabs.find(t => t.id === removedTabId);
+      if (old) old.id = addedTabId;
+      recordPrivateTab(tab);
+      updatePrivateBadges();
+      return;
+    }
     var idx = indexOfTab(removedTabId);
     if (idx >= 0) {
       tabs[idx] = tab;
@@ -601,88 +679,34 @@ chrome.windows.onFocusChanged.addListener(function (windowId) {
   }
 });
 
-chrome.commands.onCommand.addListener(function (command) {
-  //log('Command:', command);
-
-  if (popupMessagePort) { // shortcut triggered from inside popup
-    if (command === "quick-prev-tab") {
-      popupMessagePort.postMessage({ cmd: "prev" });
-    } else if (command === "quick-next-tab") {
-      popupMessagePort.postMessage({ cmd: "next" });
-    } else if (command === "quick-duplicate-tab") {
-      popupMessagePort.postMessage({ cmd: "duplicate" });
-    }
-  } else { // shortcut triggered anywhere else in Chrome or even Global
-    if (tabs.length === 0) {
-      // If tabs are empty, try to re-initialize or just return to avoid errors
-      // This might happen if the background script was suspended and state was lost
-      // We can try to recover by querying current tabs, but for now let's just log and return
-      log("Tabs array is empty, cannot switch tabs.");
-      // Attempt to re-init if needed, but init() is async.
-      // For now, let's just bail.
-      return;
-    }
-
-    if (tabs.length > 1) {
-      if (command === "quick-prev-tab") {
-        // Differ between: normal Chrome tab || Global OS-app, chrome windowsTypes: 'normal','popup'
-        chrome.windows.getLastFocused({ populate: false, windowTypes: ['normal', 'popup'] }, function (window) {
-          // Chrome is currently focused, and more specifically a normal chrome tab
-          chrome.tabs.query({ active: true, currentWindow: true }, function (t) {
-            var activeTab = t[0];
-            // Ensure activeTabsIndex is within bounds
-            if (activeTabsIndex >= tabs.length) {
-              activeTabsIndex = 0;
-            }
-
-            if (activeTab && activeTab.id === tabs[activeTabsIndex].id) {
-              // We are at the expected tab in our MRU history
-              if (activeTabsIndex + 1 < tabs.length) {
-                switchTabs(tabs[activeTabsIndex + 1].id); // jump to previous
-                activeTabsIndex++;
-              } else {
-                // End of list, wrap around or stay? Original behavior seems to stay or just fail.
-                // Let's wrap to 0? Or just stay.
-                // For now, do nothing if at end of list.
-              }
-            } else {
-              // The user manually switched tabs or state is desynced.
-              // Reset to the current head of the list (which should be the current tab if updateTabOrder ran,
-              // or the previous tab if we are in the middle of a switch).
-              // Actually, if we are desynced, we should probably jump to the 2nd tab (previous) relative to NOW?
-              // But tabs[0] is supposed to be the current tab.
-              // Let's reset index to 0 and jump to tabs[1] if possible.
-              activeTabsIndex = 0;
-              if (tabs.length > 1) {
-                switchTabs(tabs[1].id);
-                activeTabsIndex = 1;
-              }
-            }
-          });
-        });
-      } else if (command === "quick-next-tab") {
-        // Ensure activeTabsIndex is within bounds
-        if (activeTabsIndex >= tabs.length) {
-          activeTabsIndex = tabs.length - 1;
-        }
-
-        if (activeTabsIndex > 0) {
-          switchTabs(tabs[activeTabsIndex - 1].id);
-          activeTabsIndex--;
-        }
-      } else if (command === "quick-duplicate-tab") {
-        chrome.tabs.query({ active: true, currentWindow: true }, function (t) {
-          if (t.length > 0) {
-            chrome.tabs.duplicate(t[0].id);
-          }
-        });
-      }
-    }
+chrome.commands.onCommand.addListener(function (command, active) {
+  if (!active) return;
+  if (popupMessagePort?.name === 'qtPopup-' + active.windowId) {
+    const cmd = { 'quick-prev-tab': 'prev', 'quick-next-tab': 'next', 'quick-duplicate-tab': 'duplicate' }[command];
+    if (cmd) popupMessagePort.postMessage({ cmd });
+    return;
   }
+  if (command === 'quick-duplicate-tab') {
+    chrome.tabs.duplicate(active.id);
+    return;
+  }
+  const order = active.incognito ? privateTabs : tabs;
+  if (order.length < 2) return;
+  let index = active.incognito ? privateIndex : activeTabsIndex;
+  if (index >= order.length) index = 0;
+  if (command === 'quick-prev-tab') {
+    index = active.id === order[index].id ? index + 1 : 1;
+  } else if (command === 'quick-next-tab') {
+    index--;
+  } else return;
+  if (!order[index]) return;
+  if (active.incognito) privateIndex = index;
+  else activeTabsIndex = index;
+  switchTabs(order[index].id);
 });
 
 chrome.runtime.onConnect.addListener(function (port) {
-  if (port.name === "qtPopup") {
+  if (port.name.startsWith("qtPopup-")) {
     //log("popup opened!");
     popupMessagePort = port;
     if (tabOrderUpdateFunction) {
@@ -690,7 +714,7 @@ chrome.runtime.onConnect.addListener(function (port) {
     }
     popupMessagePort.onDisconnect.addListener(function (msg) {
       //log("popup closed!", msg);
-      popupMessagePort = null;
+      if (popupMessagePort === port) popupMessagePort = null;
     });
   }
 });
@@ -716,6 +740,9 @@ function queueDuplicateClose(review) {
 
 function setupDuplicateMenu() {
   const id = 'close-duplicate-tabs';
+  // Firefox persists MV3 menu properties. Private windows use this constant
+  // label and never write their count or availability to the menu store.
+  const idle = { title: 'Close Duplicate Tabs', enabled: true };
   let currentMenu = null;
 
   function menuState(count) {
@@ -726,22 +753,26 @@ function setupDuplicateMenu() {
   }
 
   browser.runtime.onInstalled.addListener(() => {
-    browser.menus.create({ id, contexts: ['action'], ...menuState(0) });
+    browser.menus.create({ id, contexts: ['action'], ...idle });
   });
 
-  browser.menus.onShown.addListener(async info => {
-    if (!info.menuIds.includes(id)) {
+  browser.menus.onShown.addListener(async (info, tab) => {
+    if (!info.menuIds.includes(id) || !tab) {
       return;
     }
     // A slow scan must never replace a newer menu's candidates.
-    const menu = {};
+    const menu = { incognito: tab.incognito };
     currentMenu = menu;
     try {
-      const openTabs = await browser.tabs.query({});
+      const openTabs = (await browser.tabs.query({})).filter(t => t.incognito === tab.incognito);
       if (currentMenu !== menu) {
         return;
       }
       const { review, requestedCount } = DuplicateTabs.prepareClose(DuplicateTabs.find(openTabs));
+      if (tab.incognito) {
+        menu.review = review;
+        return;
+      }
       await browser.menus.update(id, menuState(requestedCount));
       if (currentMenu === menu) {
         await browser.menus.refresh();
@@ -752,8 +783,8 @@ function setupDuplicateMenu() {
     }
   });
 
-  browser.menus.onClicked.addListener(info => {
-    if (info.menuItemId === id && currentMenu?.review?.length) {
+  browser.menus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === id && currentMenu?.review?.length && tab?.incognito === currentMenu.incognito) {
       const review = currentMenu.review;
       currentMenu.review = null;
       return queueDuplicateClose(review);
@@ -761,10 +792,9 @@ function setupDuplicateMenu() {
   });
 
   browser.menus.onHidden.addListener(() => {
-    if (currentMenu) {
-      currentMenu = null;
-      return browser.menus.update(id, menuState(0));
-    }
+    const menu = currentMenu;
+    currentMenu = null;
+    if (menu && !menu.incognito) return browser.menus.update(id, idle);
   });
 }
 
@@ -823,12 +853,14 @@ async function closeDuplicateTabs(review) {
   return { tabIds };
 }
 
-function splitTabs(tabsToInclude) {
+async function splitTabs(tabsToInclude) {
   let head = tabsToInclude[0];
   let tail = tabsToInclude.slice(1);
+  const { incognito } = await browser.tabs.get(head);
   chrome.windows.create({
     // create a window
     tabId: head,
+    incognito,
     type: "normal",
     focused: true,
   }, function (window) {

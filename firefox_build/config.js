@@ -38,9 +38,9 @@ var Config = (function () {
   let data = {};
 
   return {
-    init: async function () {
+    init: async function (privateWindow = false) {
       let opt = await chrome.storage.local.get(INSTALLED_AT);
-      if (!opt[INSTALLED_AT] && typeof window === 'object') {
+      if (!privateWindow && !opt[INSTALLED_AT] && typeof window === 'object') {
         // transfer from localStorage to chrome.storage.local
         let storageCopy = Object.assign({}, window.localStorage || {});
         Object.entries(storageCopy).forEach(([k, v]) => { storageCopy[k] = v === 'true' ? true : v === 'false' ? false : v });
@@ -48,7 +48,13 @@ var Config = (function () {
         chrome.storage.local.set({ [INSTALLED_AT]: Date.now() });
       }
 
-      data = await chrome.storage.local.get(null);
+      // Private popups read preferences only, never regular searches, tab order or closed pages.
+      data = await chrome.storage.local.get(privateWindow ? [
+        AUTO_SEARCH_BOOKMARKS, CLOSE_TAB_POPUP, CUSTOM_CSS, DEBOUNCE_DELAY, HISTORY_FILTER,
+        INCLUDE_DEV_TOOLS, ORDER_TABS_BY_URL, ORDER_TABS_IN_WINDOW_ORDER, PAGEUP_PAGEDOWN_SKIP_SIZE,
+        SEARCH_TYPE, SEARCH_URLS, SHOW_FAVICONS, SHOW_PINNED_TABS, SHOW_TOOLTIPS, SHOW_URLS,
+        'new_tab_popup'
+      ] : null);
 
       // default values
       data[SEARCH_STRING] ??= 'https://www.google.com/search?q=%s';

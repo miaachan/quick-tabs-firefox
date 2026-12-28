@@ -12,7 +12,7 @@ const DuplicateTabs = vm.runInNewContext(`${script}\nDuplicateTabs;`);
 const url = 'https://example.com/article';
 
 function tab(id, fields = {}) {
-  return Object.freeze({ id, url, cookieStoreId: 'firefox-default', ...fields });
+  return Object.freeze({ id, url, incognito: false, cookieStoreId: 'firefox-default', ...fields });
 }
 
 function review(groups) {
@@ -137,7 +137,9 @@ test('requires at least one reviewed keeper to remain in the exact group', () =>
 
 function toolbarMenu() {
   const listeners = {};
-  const event = name => ({ addListener(fn) { listeners[name] = fn; } });
+  const event = name => ({ addListener(fn) {
+    listeners[name] = (info, source = { incognito: false }) => fn(info, source);
+  } });
   const unused = { addListener() {} };
   const removed = [];
   let item;
@@ -148,6 +150,7 @@ function toolbarMenu() {
       create(props) { item = props; },
       async update(id, props) {
         assert.equal(id, item.id);
+        listeners.updates++;
         Object.assign(item, props);
       },
       async refresh() { listeners.visible = { ...item }; }
@@ -173,13 +176,13 @@ function toolbarMenu() {
     DuplicateTabs, browser, chrome, self: {}, setInterval() {}, Utils: { debounce() {} }
   });
   listeners.install();
-  return Object.assign(listeners, { item, removed, info: { menuIds: [item.id] } });
+  return Object.assign(listeners, { item, removed, updates: 0, info: { menuIds: [item.id] } });
 }
 
 test('only the toolbar action shows the closable count, with singular and disabled states', async () => {
   const menu = toolbarMenu();
   assert.deepEqual(Array.from(menu.item.contexts), ['action']);
-  assert.equal(menu.item.enabled, false);
+  assert.equal(menu.item.title, 'Close Duplicate Tabs');
   menu.tabs = [tab(1, { active: true }), tab(2, { pinned: true }), tab(3, { audible: true })];
   await menu.show({ menuIds: [] });
   assert.equal(menu.visible, undefined);
@@ -193,7 +196,7 @@ test('only the toolbar action shows the closable count, with singular and disabl
   assert.equal(menu.visible.title, 'Close 1 Duplicate Tab');
   assert.equal(menu.visible.enabled, true);
   await menu.hide();
-  assert.equal(menu.item.enabled, false);
+  assert.equal(menu.item.title, 'Close Duplicate Tabs');
 });
 
 test('a toolbar click revalidates only the shown copies and closes them once', async () => {
@@ -230,4 +233,32 @@ test('a late scan from a dismissed menu cannot replace the next menu review', as
   menu.tabs.push(tab(3), tab(4));
   await menu.click({ menuItemId: menu.item.id });
   assert.deepEqual(menu.removed, [[2]]);
+});
+
+test('toolbar limits counts and closes by privacy mode without storing private menu properties', async () => {
+  const menu = toolbarMenu();
+  const priv = { incognito: true };
+  menu.tabs = [
+    tab(1), tab(2), tab(3, priv), tab(4, priv), tab(5, priv),
+    tab(6, { ...priv, cookieStoreId: 'other' })
+  ];
+  await menu.show(menu.info);
+  assert.equal(menu.visible.title, 'Close 1 Duplicate Tab');
+  await menu.click({ menuItemId: menu.item.id });
+  assert.deepEqual(menu.removed, [[2]]);
+  await menu.hide();
+  const updates = menu.updates;
+  await menu.show(menu.info, priv);
+  await menu.click({ menuItemId: menu.item.id });
+  assert.equal(menu.removed.length, 1);
+  menu.tabs[4] = tab(5, { ...priv, pinned: true });
+  await menu.click({ menuItemId: menu.item.id }, priv);
+  assert.deepEqual(menu.removed, [[2], [4]]);
+  await menu.hide();
+  menu.tabs = [tab(1), tab(2), tab(3, priv)];
+  await menu.show(menu.info, priv);
+  await menu.click({ menuItemId: menu.item.id }, priv);
+  assert.equal(menu.removed.length, 2);
+  await menu.hide();
+  assert.equal(menu.updates, updates);
 });

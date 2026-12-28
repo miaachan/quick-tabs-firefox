@@ -33,15 +33,25 @@
     return await chrome.runtime.sendMessage({ call: name, arg });
   }
 
-  await Config.init();
+  const { id: popupWindowId, incognito } = await browser.windows.getCurrent();
+  await Config.init(incognito);
+
+  async function openTabsHere() {
+    const tabs = (await browser.tabs.query({})).filter(t => t.incognito === incognito);
+    return incognito ? tabs.sort((a, b) => b.lastAccessed - a.lastAccessed) : tabs;
+  }
+
+  function recentClosedTabs() {
+    return incognito ? [] : bg('getClosedTabs');
+  }
 
   if (getUrlParameter('firstRun') === 'true') {
     await chrome.runtime.sendMessage({ firstRun: true });
   }
 
   const [recordedTabs, closedTabs, bookmarks] = await Promise.all([
-    bg('getTabs'),
-    bg('getClosedTabs'),
+    incognito ? openTabsHere() : bg('getTabs'),
+    recentClosedTabs(),
     bg('getBookmarks')
   ]);
   let bgTabs = recordedTabs || [];
@@ -59,7 +69,7 @@
   /**
    * connect to the background page on opening
    */
-  var bgMessagePort = chrome.runtime.connect({ name: "qtPopup" });
+  var bgMessagePort = chrome.runtime.connect({ name: 'qtPopup-' + popupWindowId });
 
   /**
    * log name constant
@@ -137,7 +147,7 @@
    * Log call that prepends the LOG_SRC before delegating to the background page to simplify debugging
    */
   function log() {
-    if (Config.get(DEBUG)) {
+    if (!incognito && Config.get(DEBUG)) {
       var args = Array.prototype.slice.call(arguments);
       args.unshift(LOG_SRC);
       bg('log', args);
@@ -146,7 +156,7 @@
 
   function openInNewTab(url) {
     log("opening new tab", url);
-    chrome.tabs.create({ url: url, index: 1000 });
+    chrome.tabs.create({ url, windowId: popupWindowId, index: 1000 });
     return closeWindow();
   }
 
@@ -172,7 +182,6 @@
       return;
     }
 
-    bg('recordTabsRemoved', tabIds);
     for (var x = 0; x < tabIds.length; x++) {
       var tabId = tabIds[x];
       chrome.tabs.remove(tabId);
@@ -447,7 +456,7 @@
      * else, render all current tabs list
      */
     var lastSearch = Config.get(LAST_SEARCHED_STR);
-    if (Config.get(RESTORE_LAST_SEARCHED_STR) && typeof lastSearch !== "undefined" && lastSearch.length > 0) {
+    if (!incognito && Config.get(RESTORE_LAST_SEARCHED_STR) && typeof lastSearch !== "undefined" && lastSearch.length > 0) {
       $("#searchbox").val(lastSearch).select();
       runSearch(lastSearch, searchRevision, { restoring: true });
     } else {
@@ -479,7 +488,7 @@
       } else if (results) {
         renderTabs({ ...results, notice: notice || results.notice }, 1, undefined, revision);
       }
-      if (!restoring && Config.get(LAST_SEARCHED_STR) !== query) {
+      if (!incognito && !restoring && Config.get(LAST_SEARCHED_STR) !== query) {
         Config.set(LAST_SEARCHED_STR, query);
       }
     });
@@ -512,7 +521,7 @@
      * This seems kinda nasty but it ensures that we are rendering the latest title information for the tabs
      * since this can be updated after pages have loaded
      */
-    chrome.tabs.query({}, function (queryResultTabs) {
+    openTabsHere().then(function (queryResultTabs) {
 
       // assign the cleaned tabs list back to background.js
       updateOpenTabs(queryResultTabs);
@@ -722,7 +731,7 @@
         }
         actions[parseInt(this.getAttribute('data-action'))].exec();
         if (!showingDuplicates) {
-          Config.set(LAST_SEARCHED_STR, "");
+          if (!incognito) Config.set(LAST_SEARCHED_STR, "");
           closeWindow();
         }
       });
@@ -1496,8 +1505,8 @@
     try {
       const bulkResult = await close();
       const [freshTabs, closedTabs] = await Promise.all([
-        browser.tabs.query({}),
-        bg('getClosedTabs')
+        openTabsHere(),
+        recentClosedTabs()
       ]);
       updateOpenTabs(freshTabs);
       bgClosedTabs = closedTabs;
@@ -1531,7 +1540,7 @@
   DuplicateTabsCmd.prototype.run = async function (query, onComplete) {
     let groups;
     try {
-      duplicateScan ??= browser.tabs.query({}).then(DuplicateTabs.find);
+      duplicateScan ??= openTabsHere().then(DuplicateTabs.find);
       groups = await duplicateScan;
     } catch (error) {
       duplicateScan = null;
@@ -1614,7 +1623,7 @@
         exec: function () {
           chrome.windows.getAll({ populate: true }, function (windows) {
             for (let otherWindow of windows) {
-              if (otherWindow.id !== currentWindow.id) {
+              if (otherWindow.incognito === incognito && otherWindow.id !== currentWindow.id) {
                 let tabIds = otherWindow.tabs.map(function (t) {
                   return t.id;
                 });
